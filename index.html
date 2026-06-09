@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>大腦活化天天樂</title>
+    <style>
+        :root {
+            --primary-color: #4CAF50;
+            --bg-color: #F4FBF4;
+            --card-back: #FF9800;
+            --text-color: #333;
+        }
+
+        body {
+            font-family: 'Microsoft JhengHei', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            /* 避免長輩誤點導致畫面縮放或選取文字 */
+            user-select: none; 
+        }
+
+        h1 {
+            font-size: 2.5rem;
+            color: #2E7D32;
+            margin-bottom: 10px;
+        }
+
+        /* 儀表板：放大字體、強調鼓勵 */
+        .dashboard {
+            display: flex;
+            gap: 30px;
+            font-size: 1.8rem;
+            font-weight: bold;
+            background: white;
+            padding: 15px 40px;
+            border-radius: 50px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+            border: 3px solid #A5D6A7;
+        }
+
+        .score-box {
+            color: #E65100;
+        }
+
+        .msg-box {
+            color: #2E7D32;
+            animation: pulse 2s infinite;
+        }
+
+        /* 遊戲舞台 */
+        .game-stage {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 20px;
+            max-width: 600px;
+            width: 100%;
+        }
+
+        /* 卡牌設計：超大、好點擊、高對比 */
+        .card {
+            aspect-ratio: 1;
+            background-color: var(--card-back);
+            border-radius: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 3.5rem;
+            cursor: pointer;
+            box-shadow: 0 6px 10px rgba(0,0,0,0.15);
+            transition: transform 0.2s, background-color 0.3s;
+            border: 4px solid white;
+        }
+
+        .card:active {
+            transform: scale(0.95);
+        }
+
+        .card.flipped {
+            background-color: #E8F5E9;
+            border: 4px solid #4CAF50;
+        }
+
+        .card.matched {
+            background-color: #C8E6C9;
+            border: 4px solid #81C784;
+            visibility: visible; /* 保持顯示，讓長輩看得到成果 */
+            opacity: 0.6;
+            cursor: default;
+        }
+
+        /* 答對時的放大跳動特效 */
+        @keyframes pop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.2); }
+            100% { transform: scale(1); }
+        }
+
+        .pop-animation {
+            animation: pop 0.5s ease-in-out;
+        }
+
+        /* 重來按鈕 */
+        .btn-restart {
+            margin-top: 30px;
+            font-size: 1.8rem;
+            padding: 15px 40px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+            font-weight: bold;
+        }
+
+        .btn-restart:hover {
+            background-color: #45a049;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.03); }
+            100% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body>
+
+    <h1>🧠 大腦活化翻翻樂 🍎</h1>
+    
+    <div class="dashboard">
+        <div class="score-box">目前積分：<span id="score">0</span> 分</div>
+        <div class="msg-box" id="feedback">慢慢來，開心玩！</div>
+    </div>
+
+    <div class="game-stage" id="grid"></div>
+
+    <button class="btn-restart" onclick="initGame()">再玩一次</button>
+
+    <script>
+        // Web Audio API: 模擬溫和的「木琴」聲音
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        function playXylophone(pitch) {
+            // 每次播放都建立新的震盪器與增益節點
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            osc.type = 'triangle'; // 三角波，聲音比正弦波爽朗但比方波溫和，適合木琴
+            osc.frequency.setValueAtTime(pitch, audioCtx.currentTime);
+            
+            // 木琴的物理特性：敲擊瞬間大聲，隨後快速衰減
+            gainNode.gain.setValueAtTime(0.6, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+            
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.4);
+        }
+
+        // 音效定義 (Hz)
+        const sounds = {
+            click: 523.25,  // C5 (叮)
+            match: 659.25,  // E5 (咚)
+            win: [523.25, 659.25, 783.99, 1046.50] // C5, E5, G5, C6 琶音
+        };
+
+        // Web Speech API: 語音合成鼓勵長輩
+        function speakEncouragement() {
+            if ('speechSynthesis' in window) {
+                // 停止之前可能還沒播完的語音
+                window.speechSynthesis.cancel(); 
+                
+                const utterance = new SpeechSynthesisUtterance('哇！你今天太厲害了，大腦非常有活力喔！');
+                utterance.lang = 'zh-TW'; // 設定台灣中文
+                utterance.rate = 0.85;    // 速度放慢一點點，方便長輩聽清楚
+                utterance.pitch = 1.1;    // 音調稍微提高，聽起來更親切歡快
+                
+                // 嘗試尋找系統中的中文女聲 (這取決於長輩使用的裝置與瀏覽器內建聲音)
+                const voices = window.speechSynthesis.getVoices();
+                const femaleVoice = voices.find(voice => voice.lang.includes('zh') && (voice.name.includes('Yating') || voice.name.includes('Google') || voice.name.includes('Xiaoxiao')));
+                if (femaleVoice) utterance.voice = femaleVoice;
+
+                window.speechSynthesis.speak(utterance);
+            }
+        }
+
+        // 確保瀏覽器語音包完全載入
+        if (typeof speechSynthesis !== 'undefined' && speechSynthesis.onvoiceschanged !== undefined) {
+            speechSynthesis.onvoiceschanged = () => {};
+        }
+
+        // 遊戲邏輯變數
+        const fruits = ['🍎', '🍎', '🍌', '🍌', '🍇', '🍇', '🍉', '🍉', '🍊', '🍊', '🍓', '🍓'];
+        let shuffledFruits = [];
+        let flippedCards = [];
+        let totalScore = 0;
+        let matchCount = 0;
+
+        const grid = document.getElementById('grid');
+        const scoreEl = document.getElementById('score');
+        const feedbackEl = document.getElementById('feedback');
+
+        // 初始化/重置遊戲
+        function initGame() {
+            grid.innerHTML = '';
+            flippedCards = [];
+            matchCount = 0;
+            feedbackEl.innerText = "慢慢來，開心玩！";
+            
+            // 隨機洗牌
+            shuffledFruits = [...fruits].sort(() => Math.random() - 0.5);
+
+            // 建立卡牌元素
+            shuffledFruits.forEach((fruit, index) => {
+                const card = document.createElement('div');
+                card.classList.add('card');
+                card.dataset.index = index;
+                card.dataset.fruit = fruit;
+                card.innerText = '？'; // 蓋牌狀態
+                card.addEventListener('click', handleCardClick);
+                grid.appendChild(card);
+            });
+        }
+
+        // 點擊卡牌處理
+        function handleCardClick() {
+            // 啟用 AudioContext (因應瀏覽器安全限制，需由使用者點擊觸發)
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            const selectedCard = this;
+            const index = selectedCard.dataset.index;
+
+            // 防止重複點擊已翻開、已配對或已選滿兩張的卡
+            if (selectedCard.classList.contains('flipped') || selectedCard.classList.contains('matched') || flippedCards.length >= 2) {
+                return;
+            }
+
+            // 翻牌音效與視覺
+            playXylophone(sounds.click);
+            selectedCard.classList.add('flipped');
+            selectedCard.innerText = selectedCard.dataset.fruit;
+            flippedCards.push(selectedCard);
+
+            // 當翻開兩張牌時進行檢查
+            if (flippedCards.length === 2) {
+                setTimeout(checkMatch, 600); // 稍微留點時間讓長輩看清圖案
+            }
+        }
+
+        // 檢查是否配對成功
+        function checkMatch() {
+            const [card1, card2] = flippedCards;
+
+            if (card1.dataset.fruit === card2.dataset.fruit) {
+                // 【配對成功】
+                card1.classList.add('matched', 'pop-animation');
+                card2.classList.add('matched', 'pop-animation');
+                
+                // 累積積分制：配對成功直接加 10 分！點錯不扣分
+                totalScore += 10;
+                scoreEl.innerText = totalScore;
+                
+                // 播放清脆的木琴連續音
+                playXylophone(sounds.match);
+                setTimeout(() => playXylophone(sounds.match * 1.2), 100);
+                
+                feedbackEl.innerText = "好棒！配對成功了！";
+                matchCount++;
+
+                // 檢查是否全破
+                if (matchCount === fruits.length / 2) {
+                    handleGameWin();
+                }
+            } else {
+                // 【配對失敗】沒有任何懲罰與扣分，溫和地翻回去
+                card1.classList.remove('flipped');
+                card2.classList.remove('flipped');
+                card1.innerText = '？';
+                card2.innerText = '？';
+                feedbackEl.innerText = "沒關係，再試試看喔！";
+            }
+
+            // 清空暫存，準備下一次翻牌
+            flippedCards = [];
+        }
+
+        // 遊戲通關
+        function handleGameWin() {
+            feedbackEl.innerText = "太棒了！大腦變年輕了！";
+            
+            // 播放慶祝琶音
+            sounds.win.forEach((pitch, i) => {
+                setTimeout(() => playXylophone(pitch), i * 120);
+            });
+
+            // 觸發親切中文女聲語音
+            setTimeout(speakEncouragement, 500);
+        }
+
+        // 啟動遊戲
+        initGame();
+    </script>
+</body>
+</html>
